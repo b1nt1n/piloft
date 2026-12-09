@@ -27,7 +27,7 @@ The Windows taskbar shows how many chats need attention. Notifications can inclu
 2. Choose English or Russian and a theme, then select a project folder.
 3. Review the FreePi terms in the built-in terminal and connect your GitHub account.
 
-Node.js and npm are bundled. The first run downloads the official CLI, and requests require an internet connection. Install Git to use text diffs. The default CLI version is **0.6.21**. Use **Settings → General** to switch to `latest` if FreePi requires an update.
+Node.js and npm are bundled. The first run downloads the official CLI, and requests require an internet connection. Install Git to use text diffs. The default CLI version is **0.6.34**. Use **Settings → General** to switch to `latest` if FreePi requires an update.
 
 Upgrading from the earlier Windows app named **free-pi-cli Desktop** uses the existing Desktop settings and free-pi sign-in and chat history.
 

@@ -853,8 +853,7 @@ function syncScreen() {
     focusPromptOnReady = false;
     if (document.activeElement === terminal.textarea) promptInput.focus();
   }
-  const cliVersion = lines.find(line => /›π free-pi v[\w.-]+/.test(line))?.match(/›π free-pi v([\w.-]+)/)?.[1];
-  if (cliVersion) setLabel($('desktop-cli-version'), cliVersion);
+  if (screen.version) setLabel($('desktop-cli-version'), screen.version);
   updateTerminalVisibility();
   if (running) {
     if (nativeStatus === 'error') status(t("free-pi error"));

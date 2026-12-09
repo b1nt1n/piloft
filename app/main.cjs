@@ -21,7 +21,7 @@ const { createProjectCommands } = require('./desktop-tools.cjs');
 const { createJobs } = require('./desktop-jobs.cjs');
 
 const productName = 'PiLoft';
-const testedCli = '0.6.21';
+const testedCli = '0.6.34';
 // Keep the existing Desktop profile available after the product rename.
 if (!app.commandLine.hasSwitch('user-data-dir')) {
   app.setPath('userData', path.join(app.getPath('appData'), 'free-pi-desktop'));
@@ -38,6 +38,7 @@ let window;
 let previewWindow;
 const execGit = promisify(execFile);
 let cli;
+let resizeCli;
 let cliFolder;
 let historyFolder;
 let transcriptFolder;
@@ -597,15 +598,41 @@ async function startCli({ folder, cols, rows, sessionId }) {
     throw error;
   }
   cli = child;
+  let terminalReady = false;
+  let pendingResize;
+  resizeCli = (cols, rows) => {
+    if (!terminalReady) {
+      pendingResize = [cols, rows];
+      return;
+    }
+    try {
+      child.resize(cols, rows);
+    } catch (error) {
+      // ConPTY can exit before node-pty finishes draining its output.
+      if (error.message !== 'Cannot resize a pty that has already exited') throw error;
+      resizeCli = undefined;
+    }
+  };
   liveChannel = observer;
   cliFolder = folder;
   saveWorkspace({ folder, sessionId: sessionId ?? null });
   transcript.bind(sessionId, folder);
   rememberFolder(folder);
-  child.onData(data => send('cli:data', data));
+  child.onData(data => {
+    if (!terminalReady) {
+      terminalReady = true;
+      // Let node-pty finish processing its first data event before resizing.
+      if (pendingResize) queueMicrotask(() => {
+        if (cli === child) resizeCli?.(...pendingResize);
+        pendingResize = undefined;
+      });
+    }
+    send('cli:data', data);
+  });
   child.onExit(({ exitCode }) => {
     if (cli !== child) return;
     cli = undefined;
+    resizeCli = undefined;
     cliFolder = undefined;
     liveChannel?.close();
     liveChannel = undefined;
@@ -632,7 +659,7 @@ ipcMain.on('cli:write', (_event, data) => {
 });
 
 ipcMain.on('cli:resize', (_event, cols, rows) => {
-  cli?.resize(size(cols, 500), size(rows, 300));
+  resizeCli?.(size(cols, 500), size(rows, 300));
 });
 
 ipcMain.handle('session:read-history', async (_event, folder, sessionId) => {
@@ -881,6 +908,7 @@ app.whenReady().then(() => {
     commands.close();
     const child = cli;
     cli = undefined;
+    resizeCli = undefined;
     cliFolder = undefined;
     liveChannel?.close();
     liveChannel = undefined;
