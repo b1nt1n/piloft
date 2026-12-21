@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { getPackageDir } from '@earendil-works/pi-coding-agent';
+import { validateToolArguments } from '@earendil-works/pi-ai';
 
 // Substituted only in the private copy installed for this desktop run.
 const run = '__FREEPI_DESKTOP_RUN__';
@@ -83,17 +84,48 @@ export default function observe(pi) {
     });
   }
 
-  // The CLI owns ask_user's validation, caps, telemetry and result. Replace only its UI calls.
+  // Repair known model-generated field names before the CLI decides whether this is an open question.
+  function repairQuestionArguments(input) {
+    const aliases = {
+      options: ['optionsoptions'],
+      recommended: ['recommended_idx', 'recommended_dummy'],
+      why: ['why_note', 'why_dummy'],
+      would_ask: ['would_ask_type', 'would_ask_dummy'],
+    };
+    const corrected = { ...input };
+    let changed = false;
+    for (const [name, alternatives] of Object.entries(aliases)) {
+      for (const alias of alternatives) {
+        if (!Object.hasOwn(corrected, alias)) continue;
+        if (corrected[name] === undefined) corrected[name] = corrected[alias];
+        delete corrected[alias];
+        changed = true;
+      }
+    }
+    if (!changed) return;
+    const tool = pi.getAllTools().find(item => item.name === 'ask_user');
+    if (!tool) throw new Error('The ask_user schema is unavailable.');
+    const validated = validateToolArguments(tool, { name: tool.name, arguments: corrected });
+    for (const key of Object.keys(input)) delete input[key];
+    Object.assign(input, validated);
+  }
+
+  // The CLI owns ask_user's caps, telemetry and result. Its UI calls use the desktop form.
   pi.on('tool_call', (event, ctx) => {
     if (event.toolName !== 'ask_user' || !activeSession || !ctx.hasUI || !socket || socket.destroyed) return;
     restoreAsk?.();
     const input = event.input;
     if (typeof input?.question !== 'string') return;
+    try {
+      repairQuestionArguments(input);
+    } catch (error) {
+      return { block: true, reason: `Invalid ask_user arguments: ${error.message}` };
+    }
     const ui = ctx.ui;
     const original = { input: ui.input, select: ui.select, custom: ui.custom };
     const options = Array.isArray(input.options) ? input.options : [];
     const question = { title: input.question, context: input.context, options, recommended: input.recommended };
-    ui.input = (title, placeholder, opts) => showQuestion({ ...question, title, context: undefined, options: [] }, opts?.signal,
+    ui.input = (title, placeholder, opts) => showQuestion({ ...question, options: [], maxLength: options.length ? 500 : 2000 }, opts?.signal,
       () => original.input(title, placeholder, opts));
     ui.select = (title, choices, opts) => showQuestion({ ...question, choices }, opts?.signal,
       () => original.select(title, choices, opts));

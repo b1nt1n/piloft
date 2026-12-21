@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0-alpha.7
+
+- Restore selectable `ask_user` options when models emit known misspelled argument names. Validate corrected arguments against the CLI schema.
+
 ## 0.1.0-alpha.6
 
 - Group consecutive reasoning and tool calls into collapsible blocks.

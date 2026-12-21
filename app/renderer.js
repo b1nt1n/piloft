@@ -197,6 +197,7 @@ function showAgentQuestion(question) {
   const choices = $('agent-question-choices');
   choices.replaceChildren();
   questionAnswer.hidden = Boolean(question.choices?.length);
+  questionAnswer.maxLength = question.maxLength ?? 2000;
   for (const [index, value] of (question.choices ?? []).entries()) {
     const option = question.options?.find(item => item.label.trim() === value);
     const label = document.createElement('label');
