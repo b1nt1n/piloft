@@ -252,8 +252,8 @@
     const item = button('changes-file', '', action);
     item.dataset.file = file.path;
     item.title = file.path;
-    const marker = node('span', 'changes-file-marker', { added: 'A', deleted: 'D', modified: 'M' }[file.status]);
-    marker.title = { added: t("Added"), deleted: t("Deleted"), modified: t("Modified") }[file.status];
+    const marker = node('span', 'changes-file-marker', { added: 'A', deleted: 'D', modified: 'M', untracked: '?' }[file.status]);
+    marker.title = { added: t("Added"), deleted: t("Deleted"), modified: t("Modified"), untracked: t("Untracked") }[file.status];
     marker.dataset.status = file.status;
     const name = fileLabel(file.path);
     const label = node('span', 'changes-file-name', name);
@@ -546,11 +546,6 @@
     }
     if (files.length) {
       list.append(node('p', 'changes-filter-empty', t("No files found.")));
-      const first = files[0];
-      const section = sections.get(first.path);
-      section.open = true;
-      markSelected(first);
-      loadPatch(section, first);
       applyFilter();
     }
     renderComments();
@@ -561,17 +556,20 @@
     summary.setAttribute('aria-label', t("Change summary"));
     const header = node('div', 'changes-summary-header');
     const files = node('div', 'changes-summary-files');
+    files.hidden = true;
     files.id = `changes-files-${data.messageId}`;
     const disclosure = button('changes-summary-toggle', '', () => {
       files.hidden = !files.hidden;
+      if (!files.hidden && !files.hasChildNodes()) {
+        for (const file of data.files) files.append(fileButton(file, () => openReview(data.messageId, file)));
+      }
       disclosure.setAttribute('aria-expanded', String(!files.hidden));
     });
     disclosure.setAttribute('aria-controls', files.id);
-    disclosure.setAttribute('aria-expanded', 'true');
+    disclosure.setAttribute('aria-expanded', 'false');
     disclosure.append(node('span', '', t("Files changed: {0}", data.files.length)));
     appendCounts(disclosure, totals(data.files));
     header.append(disclosure, button('changes-summary-review', t("Review"), () => openReview(data.messageId)));
-    for (const file of data.files) files.append(fileButton(file, () => openReview(data.messageId, file)));
     summary.append(header, files);
     return summary;
   }

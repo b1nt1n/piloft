@@ -1,5 +1,5 @@
 const { t, setLanguage } = require('./locale.js');
-const { app, BrowserWindow, dialog, ipcMain, nativeImage, Notification, screen, session, shell } = require('electron');
+const { app, BrowserWindow, clipboard, dialog, ipcMain, nativeImage, Notification, screen, session, shell } = require('electron');
 const { execFile } = require('node:child_process');
 const { randomUUID } = require('node:crypto');
 const { promisify } = require('node:util');
@@ -656,6 +656,13 @@ ipcMain.handle('cli:start', async (_event, options) => {
 
 ipcMain.on('cli:write', (_event, data) => {
   if (typeof data === 'string') cli?.write(data);
+});
+
+ipcMain.handle('cli:clipboard-text', () => clipboard.readText());
+
+ipcMain.handle('cli:answer', (_event, id, value) => {
+  if (typeof id !== 'string' || id.length > 128 || (value !== null && (typeof value !== 'string' || value.length > 2000))) return false;
+  return liveChannel?.answer(id, value) ?? false;
 });
 
 ipcMain.on('cli:resize', (_event, cols, rows) => {

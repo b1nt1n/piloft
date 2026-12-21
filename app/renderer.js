@@ -16,6 +16,14 @@ terminal.loadAddon(fit);
 terminal.open($('terminal'));
 terminal.onData(data => bridge.write(data));
 terminal.onBinary(data => bridge.write(data));
+terminal.attachCustomKeyEventHandler(event => {
+  if (event.type === 'keydown' && event.ctrlKey && !event.altKey && event.key.toLowerCase() === 'v') {
+    event.preventDefault();
+    void bridge.clipboardText().then(text => terminal.paste(text)).catch(() => {});
+    return false;
+  }
+  return true;
+});
 terminal.onResize(({ cols, rows }) => bridge.resize(cols, rows));
 new ResizeObserver(() => fit.fit()).observe($('terminal'));
 
@@ -115,6 +123,10 @@ let sessionLookupFailed = false;
 let observedSession = false;
 let nativeStatus;
 let nativePrompts = 0;
+let agentQuestion;
+const questionForm = $('agent-question');
+const questionAnswer = $('agent-question-answer');
+const questionSubmit = $('agent-question-submit');
 const activeTools = new Map();
 let closingWindow = false;
 let showTerminal = false;
@@ -158,8 +170,78 @@ function nativeBusy() {
 }
 
 function nativeConfirmation() {
-  return (executionInFlight && nativePrompts > 0) || nativeStatus === 'blocked' || Boolean(screen.customQuestion);
+  return Boolean(agentQuestion) || (executionInFlight && nativePrompts > 0) || nativeStatus === 'blocked' || Boolean(screen.customQuestion);
 }
+
+function clearAgentQuestion() {
+  agentQuestion = undefined;
+  questionForm.hidden = true;
+  questionForm.reset();
+}
+
+function focusAgentQuestion() {
+  if (!agentQuestion || viewed) return;
+  window.freepiWorkbench.close();
+  questionForm.hidden = false;
+  (questionAnswer.hidden ? questionForm.querySelector('input:checked') ?? questionSubmit : questionAnswer).focus();
+}
+
+function showAgentQuestion(question) {
+  agentQuestion = question;
+  questionForm.reset();
+  questionSubmit.disabled = false;
+  $('agent-question-cancel').disabled = false;
+  $('agent-question-title').textContent = question.title;
+  $('agent-question-context').textContent = question.context ?? '';
+  $('agent-question-context').hidden = !question.context;
+  const choices = $('agent-question-choices');
+  choices.replaceChildren();
+  questionAnswer.hidden = Boolean(question.choices?.length);
+  for (const [index, value] of (question.choices ?? []).entries()) {
+    const option = question.options?.find(item => item.label.trim() === value);
+    const label = document.createElement('label');
+    label.className = 'agent-question-option';
+    const radio = document.createElement('input');
+    radio.type = 'radio';
+    radio.name = 'agent-choice';
+    radio.value = value;
+    const recommended = question.options?.[question.recommended]?.label?.trim();
+    radio.checked = question.choices.includes(recommended) ? value === recommended : index === 0;
+    const body = document.createElement('span');
+    const title = document.createElement('strong');
+    title.textContent = option ? value : t(value);
+    body.append(title);
+    const details = [option?.note, ...(option?.pros ?? []).map(text => `+ ${text}`),
+      ...(option?.cons ?? []).map(text => `− ${text}`), option?.best_for && `${t("Best for")} · ${option.best_for}`].filter(Boolean);
+    if (details.length) {
+      const detail = document.createElement('small');
+      detail.textContent = details.join('\n');
+      body.append(detail);
+    }
+    label.append(radio, body);
+    choices.append(label);
+  }
+  questionForm.hidden = Boolean(viewed);
+  if (!viewed) focusAgentQuestion();
+}
+
+async function answerAgentQuestion(value) {
+  const question = agentQuestion;
+  if (!question || questionSubmit.disabled) return;
+  questionSubmit.disabled = true;
+  $('agent-question-cancel').disabled = true;
+  if (!await bridge.answer(question.id, value).catch(() => false) && agentQuestion === question) {
+    questionSubmit.disabled = false;
+    $('agent-question-cancel').disabled = false;
+  }
+}
+
+questionForm.onsubmit = event => {
+  event.preventDefault();
+  const value = questionAnswer.hidden ? questionForm.querySelector('input:checked')?.value : questionAnswer.value.trim();
+  if (value) void answerAgentQuestion(value);
+};
+$('agent-question-cancel').onclick = () => void answerAgentQuestion(null);
 
 function chatKey(project, id) {
   return `${project?.toLowerCase() ?? ''}\0${id ?? ''}`;
@@ -294,9 +376,9 @@ function renderStartupGuide(mode) {
 
 function updateTerminalVisibility() {
   if (screen.ready) dismissedTerminalFallback = false;
-  const required = !running || !opened || nativeConfirmation();
+  const required = !running || !opened || (nativeConfirmation() && !agentQuestion);
   // A manually opened terminal may clip the footer. That alone must not resize it.
-  const unknown = !showTerminal && !screen.ready && !nativeBusy() && !executionInFlight && !pickerKind && !pending;
+  const unknown = !agentQuestion && !showTerminal && !screen.ready && !nativeBusy() && !executionInFlight && !pickerKind && !pending;
   if (required || !unknown) {
     clearTimeout(terminalFallbackTimer);
     terminalFallbackTimer = undefined;
@@ -359,6 +441,7 @@ function renderAds(ads) {
 }
 
 function updateButtons() {
+  questionForm.hidden = !agentQuestion || Boolean(viewed);
   const drafts = window.desktopDrafts;
   const canSend = !viewed && running && screen.ready && !nativeBusy() && !executionInFlight && !nativeConfirmation() && !pending && !pickerKind
     && !collectingChanges && !drafts.saving && !closingWindow;
@@ -741,7 +824,8 @@ function syncScreen() {
   const busy = nativeBusy();
   if (!viewed && nativeConfirmation() && settings.open) {
     showSettings(false);
-    terminal.focus();
+    if (agentQuestion) focusAgentQuestion();
+    else terminal.focus();
   }
   if (reviewingTurn && !observedSession) {
     if (busy) reviewWasBusy = true;
@@ -857,7 +941,7 @@ function syncScreen() {
   updateTerminalVisibility();
   if (running) {
     if (nativeStatus === 'error') status(t("free-pi error"));
-    else if (nativeConfirmation()) status(t("Confirmation is required in the terminal"));
+    else if (nativeConfirmation()) status(agentQuestion ? t("Question from the agent") : t("Confirmation is required in the terminal"));
     else status(busy || executionInFlight || pending === 'turn' ? agentActivity() : opened
       ? (terminalRequired ? t("Enter input in the terminal") : '') : t("Loading free-pi…"));
   }
@@ -920,7 +1004,14 @@ bridge.onLive?.(event => {
       confirmationTitle = event.title;
       confirmationSequence++;
       seenConfirmation = undefined;
-    } else if (!nativePrompts) confirmationTitle = undefined;
+      if (event.question) {
+        showTerminal = false;
+        showAgentQuestion(event.question);
+      }
+    } else {
+      if (event.questionId === agentQuestion?.id) clearAgentQuestion();
+      if (!nativePrompts) confirmationTitle = undefined;
+    }
     syncScreen();
   }
   if (event.type === 'started' && event.sessionId === sessionId) {
@@ -933,6 +1024,7 @@ bridge.onLive?.(event => {
     if (nativeBusy() && !nativeConfirmation()) status(agentActivity());
   }
   if (event.type === 'settled' && event.sessionId === sessionId) {
+    clearAgentQuestion();
     executionInFlight = false;
     rememberCompletion(event.aborted || (event.failed ?? nativeStatus === 'error') ? 'failed' : 'done', event.preview);
     if (!viewed) window.desktopDrafts.onSettled?.(event.aborted);
@@ -948,6 +1040,7 @@ bridge.onLive?.(event => {
   }
   if (event.type !== 'session' || (!running && !starting)) return;
   if (event.sessionId !== sessionId) {
+    clearAgentQuestion();
     executionInFlight = false;
     nativePrompts = 0;
     confirmationTitle = undefined;
@@ -1019,6 +1112,7 @@ async function start(project, savedSession, draftOptions) {
   lookAcrossProjects = false;
   nativeStatus = undefined;
   nativePrompts = 0;
+  clearAgentQuestion();
   confirmationTitle = undefined;
   clearTimeout(terminalFallbackTimer);
   terminalFallbackTimer = undefined;
@@ -1072,6 +1166,7 @@ bridge.onExit(code => {
   executionInFlight = false;
   nativeStatus = undefined;
   nativePrompts = 0;
+  clearAgentQuestion();
   confirmationTitle = undefined;
   screen = {};
   window.desktopDrafts.cancelQueue();
@@ -1166,7 +1261,8 @@ function returnToExecution(restoreDraft = true) {
   }
   if (nativeConfirmation()) {
     window.freepiWorkbench.close();
-    terminal.focus();
+    if (agentQuestion) focusAgentQuestion();
+    else terminal.focus();
   } else promptInput.focus({ preventScroll: true });
 }
 
@@ -1392,7 +1488,8 @@ function focusNativeConfirmation() {
   if (viewed) returnToExecution();
   if (!nativeConfirmation() && (opened || readStartupStep(screen.lines) !== 'trust')) return;
   window.freepiWorkbench.close();
-  terminal.focus();
+  if (agentQuestion) focusAgentQuestion();
+  else terminal.focus();
 }
 $('show-confirmation').onclick = focusNativeConfirmation;
 document.addEventListener('freepi:open-confirmation', focusNativeConfirmation);

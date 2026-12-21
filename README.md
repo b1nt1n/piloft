@@ -3,7 +3,7 @@
   <h1>PiLoft</h1>
   <p>An unofficial Windows desktop app for the official <a href="https://github.com/dennisonbertram/free-pi-cli">free-pi CLI</a>. Chat, review changes, and manage projects in one window.</p>
   <p>
-    <img alt="Desktop version 0.1.0-alpha.5" src="https://img.shields.io/badge/Desktop-0.1.0--alpha.5-416485">
+    <img alt="Desktop version 0.1.0-alpha.6" src="https://img.shields.io/badge/Desktop-0.1.0--alpha.6-416485">
     <img alt="Windows x64" src="https://img.shields.io/badge/Windows-x64-416485">
     <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-586069"></a>
   </p>

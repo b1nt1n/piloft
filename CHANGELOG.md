@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.0-alpha.6
+
+- Group consecutive reasoning and tool calls into collapsible blocks.
+- Collapse file lists by default, exclude downloaded SDK and Gradle dependencies, and distinguish untracked files from newly created files.
+- Show `ask_user` questions directly in chat with selectable options and text answers. Fix clipboard paste in the terminal.
+- Support the official FreePi CLI 0.6.34.
+
 ## 0.1.0-alpha.5
 
 - Show unread chats on the Windows taskbar and preview replies or confirmation requests in notifications.

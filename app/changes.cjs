@@ -13,7 +13,13 @@ const maxSnapshotBytes = 48 * 1024 * 1024;
 const maxPatches = 70;
 const maxPatchBytes = 384 * 1024;
 const maxTotalPatchBytes = 3 * 1024 * 1024;
-const ignoredFolders = new Set(['.git', 'node_modules', '.venv', '__pycache__']);
+const ignoredFolders = new Set(['.git', 'node_modules', '.venv', '__pycache__', '.gradle', 'android-sdk']);
+function isDependencyFolder(name) {
+  return ignoredFolders.has(name.toLowerCase()) || /^gradle-\d+(?:\.\d+)+(?:-[\w.-]+)?$/i.test(name);
+}
+function isDependencyFile(name) {
+  return name.split(/[\\/]/).slice(0, -1).some(isDependencyFolder);
+}
 const gitEnvironment = Object.fromEntries(Object.entries(process.env)
   .filter(([key]) => !key.toUpperCase().startsWith('GIT_')));
 gitEnvironment.GIT_OPTIONAL_LOCKS = '0';
@@ -40,7 +46,7 @@ function projectContains(folder, file) {
 async function projectFiles(folder) {
   const listing = await git(folder, ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', '.']);
   if (listing !== undefined) {
-    const names = [...new Set(listing.split('\0').filter(Boolean))];
+    const names = [...new Set(listing.split('\0').filter(name => name && !isDependencyFile(name)))];
     return { names: names.slice(0, maxFiles), limited: names.length > maxFiles };
   }
   const folders = [''];
@@ -57,7 +63,7 @@ async function projectFiles(folder) {
     }
     for (const entry of entries) {
       const relative = path.posix.join(folders[index], entry.name);
-      if (entry.isDirectory() && !ignoredFolders.has(entry.name)) folders.push(relative);
+      if (entry.isDirectory() && !isDependencyFolder(entry.name)) folders.push(relative);
       if (entry.isFile()) {
         if (names.length >= maxFiles) return { names, limited: true };
         names.push(relative);
@@ -68,6 +74,7 @@ async function projectFiles(folder) {
 }
 
 async function snapshot(folder) {
+  const startedAt = Date.now();
   const { names, limited } = await projectFiles(folder);
   const files = new Map();
   let skipped = limited;
@@ -80,7 +87,8 @@ async function snapshot(folder) {
         const info = await fs.lstat(absolute);
         if (!info.isFile() || !projectContains(folder, await fs.realpath(absolute))) return;
         const stamp = `${info.size}:${info.mtimeMs}:${info.ctimeMs}`;
-        if (info.size > maxFileBytes || info.size > remaining) return { name, stamp };
+        const birthtime = info.birthtimeMs;
+        if (info.size > maxFileBytes || info.size > remaining) return { name, stamp, birthtime };
         // Read at most the configured limit, even if another process appends concurrently.
         const handle = await fs.open(absolute, 'r');
         try {
@@ -91,7 +99,7 @@ async function snapshot(folder) {
             if (!bytesRead) break;
             length += bytesRead;
           }
-          return { name, stamp, body: length === info.size ? buffer.subarray(0, length) : undefined };
+          return { name, stamp, birthtime, body: length === info.size ? buffer.subarray(0, length) : undefined };
         } finally {
           await handle.close();
         }
@@ -107,7 +115,7 @@ async function snapshot(folder) {
       files.set(entry.name, entry);
     }
   }
-  return { files, limited: skipped, incompleteListing: limited };
+  return { files, startedAt, limited: skipped, incompleteListing: limited };
 }
 
 async function makePatch(directory, before, after) {
@@ -149,19 +157,18 @@ async function workingChanges(folder) {
   const unavailable = { status: 'unsupported', files: [], message: t("The working folder must be a Git repository.") };
   if (!folder || !await projectBranch(folder)) return unavailable;
   const head = await git(folder, ['rev-parse', '--verify', 'HEAD']);
-  const tracked = head ? await git(folder, ['diff', '--relative', '--no-renames', '--name-status', '-z', 'HEAD', '--', '.'])
-    : '';
-  const untracked = await git(folder, ['ls-files', '-z', ...(head ? [] : ['--cached']), '--others', '--exclude-standard', '--', '.']);
+  const tracked = await git(folder, ['diff', '--relative', '--no-renames', '--name-status', '-z', ...(head ? ['HEAD'] : ['--cached']), '--', '.']);
+  const untracked = await git(folder, ['ls-files', '-z', '--others', '--exclude-standard', '--', '.']);
   if (tracked === undefined || untracked === undefined) {
     return { status: 'error', files: [], message: t("Could not read Git changes.") };
   }
   const fields = tracked.split('\0').filter(Boolean);
   const candidates = new Map();
   for (let i = 0; i + 1 < fields.length; i += 2) {
-    candidates.set(fields[i + 1], { status: fields[i] === 'A' ? 'added' : fields[i] === 'D' ? 'deleted' : 'modified', tracked: true });
+    candidates.set(fields[i + 1], { status: fields[i] === 'A' ? 'added' : fields[i] === 'D' ? 'deleted' : 'modified', tracked: Boolean(head) });
   }
   for (const name of untracked.split('\0').filter(Boolean)) {
-    if (!candidates.has(name)) candidates.set(name, { status: 'added', tracked: false });
+    if (!candidates.has(name) && !isDependencyFile(name)) candidates.set(name, { status: 'untracked', tracked: false });
   }
   const root = await fs.realpath(folder);
   const files = [];
@@ -226,6 +233,16 @@ function createChanges() {
         const previous = before.files.get(name);
         const current = after.files.get(name);
         if ((!previous && before.incompleteListing) || (!current && after.incompleteListing)) continue;
+        // Ignore files that were already present but only became visible to Git during the turn.
+        if (!previous && (!current?.birthtime || current.birthtime < before.startedAt)) continue;
+        if (!current) {
+          try {
+            await fs.lstat(path.resolve(folder, name));
+            continue;
+          } catch (error) {
+            if (error.code !== 'ENOENT' && error.code !== 'ENOTDIR') continue;
+          }
+        }
         if (previous && current) {
           if (previous.body && current.body ? previous.body.equals(current.body) : previous.stamp === current.stamp) continue;
         }
@@ -274,4 +291,4 @@ function createChanges() {
   };
 }
 
-module.exports = { createChanges, workingChanges, projectBranch };
+module.exports = { createChanges, workingChanges, projectBranch, isDependencyFile };

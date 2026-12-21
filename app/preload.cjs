@@ -3,6 +3,8 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('desktop', {
   start: options => ipcRenderer.invoke('cli:start', options),
   write: data => ipcRenderer.send('cli:write', data),
+  clipboardText: () => ipcRenderer.invoke('cli:clipboard-text'),
+  answer: (id, value) => ipcRenderer.invoke('cli:answer', id, value),
   resize: (cols, rows) => ipcRenderer.send('cli:resize', cols, rows),
   listProjects: () => ipcRenderer.invoke('project:list'),
   findProjectFiles: query => ipcRenderer.invoke('project:files', query),

@@ -47,6 +47,9 @@ export default function observe(pi) {
   let catalogRequest = 0;
   let lastContext;
   let initialPromptPending = false;
+  let pendingQuestion;
+  let questionSequence = 0;
+  let restoreAsk;
   let preferences = {};
   try { preferences = JSON.parse(process.env.FREEPI_DESKTOP_PROFILE || '{}'); } catch {}
 
@@ -59,6 +62,53 @@ export default function observe(pi) {
       // Observing must never interrupt the agent or change the event.
     }
   }
+
+  function showQuestion(question, signal, fallback) {
+    if (!socket || socket.destroyed || pendingQuestion) return fallback();
+    const id = String(++questionSequence);
+    return new Promise(resolve => {
+      const finish = value => {
+        if (pendingQuestion?.id !== id) return;
+        pendingQuestion = undefined;
+        signal?.removeEventListener('abort', cancel);
+        send({ type: 'confirmation', sessionId: activeSession, open: false, questionId: id });
+        resolve(value);
+      };
+      const cancel = () => finish(undefined);
+      pendingQuestion = { id, finish };
+      if (signal?.aborted) return cancel();
+      signal?.addEventListener('abort', cancel, { once: true });
+      send({ type: 'confirmation', sessionId: activeSession, open: true, kind: 'desktop-question',
+        title: question.title, question: { ...question, id } });
+    });
+  }
+
+  // The CLI owns ask_user's validation, caps, telemetry and result. Replace only its UI calls.
+  pi.on('tool_call', (event, ctx) => {
+    if (event.toolName !== 'ask_user' || !activeSession || !ctx.hasUI || !socket || socket.destroyed) return;
+    restoreAsk?.();
+    const input = event.input;
+    if (typeof input?.question !== 'string') return;
+    const ui = ctx.ui;
+    const original = { input: ui.input, select: ui.select, custom: ui.custom };
+    const options = Array.isArray(input.options) ? input.options : [];
+    const question = { title: input.question, context: input.context, options, recommended: input.recommended };
+    ui.input = (title, placeholder, opts) => showQuestion({ ...question, title, context: undefined, options: [] }, opts?.signal,
+      () => original.input(title, placeholder, opts));
+    ui.select = (title, choices, opts) => showQuestion({ ...question, choices }, opts?.signal,
+      () => original.select(title, choices, opts));
+    ui.custom = (factory, opts) => showQuestion({ ...question,
+      choices: [...options.map(option => option.label.trim()), 'Something else (type it)', 'Let the agent decide'] }, undefined,
+      () => original.custom(factory, opts));
+    restoreAsk = () => {
+      Object.assign(ui, original);
+      restoreAsk = undefined;
+    };
+  });
+
+  pi.on('tool_result', event => {
+    if (event.toolName === 'ask_user') restoreAsk?.();
+  });
 
   function flush() {
     clearTimeout(timer);
@@ -137,6 +187,22 @@ export default function observe(pi) {
     if (!socket || socket.destroyed) {
       socket = createConnection(pipe);
       socket.on('error', () => {});
+      socket.on('close', () => pendingQuestion?.finish(undefined));
+      let incoming = '';
+      socket.setEncoding('utf8');
+      socket.on('data', chunk => {
+        incoming += chunk;
+        let end;
+        while ((end = incoming.indexOf('\n')) !== -1) {
+          const line = incoming.slice(0, end);
+          incoming = incoming.slice(end + 1);
+          try {
+            const reply = JSON.parse(line);
+            if (reply.type === 'answer' && pendingQuestion?.id === reply.id &&
+                (reply.value === null || typeof reply.value === 'string')) pendingQuestion.finish(reply.value ?? undefined);
+          } catch {}
+        }
+      });
       socket.unref();
       send({ type: 'hello', capability });
     }
@@ -257,12 +323,15 @@ export default function observe(pi) {
   });
 
   pi.on('tool_execution_end', ({ toolCallId, toolName, isError }) => {
+    if (toolName === 'ask_user') restoreAsk?.();
     if (activeSession) send({
       type: 'tool', sessionId: activeSession, toolCallId, toolName, state: isError ? 'error' : 'done',
     });
   });
 
   pi.on('agent_settled', ({ aborted }, ctx) => {
+    pendingQuestion?.finish(undefined);
+    restoreAsk?.();
     if (!activeSession) return;
     flush();
     reportContext(ctx);
@@ -281,6 +350,8 @@ export default function observe(pi) {
   });
 
   pi.on('session_shutdown', () => {
+    pendingQuestion?.finish(undefined);
+    restoreAsk?.();
     flush();
     activeSession = undefined;
     socket?.end();

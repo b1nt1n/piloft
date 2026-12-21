@@ -22,6 +22,7 @@
     write: t("Write file"),
     edit: t("Edit file"),
     bash: t("Command"),
+    ask_user: t("Question from the agent"),
     grep: t("Search contents"),
     find: t("Find files"),
     ls: t("List files"),
@@ -206,7 +207,7 @@
   function updateTool(details, { call, result, live }) {
     const name = call?.name || result?.toolName || live?.toolName || t("Tool");
     const args = live?.args ?? call?.arguments;
-    const subject = args?.path ?? args?.file_path ?? args?.command ?? args?.query ?? args?.pattern;
+    const subject = args?.path ?? args?.file_path ?? args?.command ?? args?.query ?? args?.pattern ?? args?.question;
     const label = toolTitles[name] ?? name;
     const status = result ? (result.isError ? 'error' : 'done') : live?.state ?? 'waiting';
     details.dataset.status = status;
@@ -410,7 +411,7 @@
       tools = [];
     }
     for (const entry of entries) {
-      if (entry.type === 'tool') tools.push(entry);
+      if (entry.type === 'tool' || entry.type === 'thinking') tools.push(entry);
       else {
         finishTools();
         groups.push(entry);
@@ -445,14 +446,18 @@
     if (tools.some(tool => !group.contains(tool) && (tool.open || tool.contains(document.activeElement)))) {
       group.open = true;
     }
-    const count = entries.length;
+    const calls = entries.filter(entry => entry.type === 'tool');
+    const thoughts = entries.length - calls.length;
+    const count = calls.length;
     const files = { one: t("file"), few: t("file.plural.few"), many: t("file.plural.many"), other: 'files' }[pluralFiles.select(count)];
-    const reading = entries.every(entry => (entry.call?.name ?? entry.result?.toolName) === 'read' && entry.result && !entry.result.isError);
-    const running = entries.findLast(entry => entry.live?.state === 'running' && !entry.result);
+    const reading = count > 0 && calls.every(entry => (entry.call?.name ?? entry.result?.toolName) === 'read' && entry.result && !entry.result.isError);
+    const running = calls.findLast(entry => entry.live?.state === 'running' && !entry.result);
     const name = running?.live.toolName;
-    const label = reading ? t("Read {0} {1}", count, files)
-      : running ? t("{0} · actions: {1}", toolTitles[name] ?? name, count) : t("Actions: {0}", count);
-    group.dataset.status = running ? 'running' : entries.some(failedTool) ? 'error' : 'done';
+    const thinking = entries.some(entry => entry.type === 'thinking' && entry.streaming);
+    const label = [count ? (reading ? t("Read {0} {1}", count, files) : t("Actions: {0}", count)) : '',
+      thoughts ? t("Reasoning: {0}", thoughts) : '', running ? (toolTitles[name] ?? name) : thinking ? t("Thinking…") : '',
+      calls.some(failedTool) ? t("Error") : ''].filter(Boolean).join(' · ');
+    group.dataset.status = running || thinking ? 'running' : calls.some(failedTool) ? 'error' : 'done';
     const summary = group.firstElementChild;
     if (summary.textContent !== label) summary.textContent = label;
     appendInOrder(group.lastElementChild, tools);

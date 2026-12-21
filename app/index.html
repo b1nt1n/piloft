@@ -149,6 +149,16 @@
     </div>
     <div id="freepi-ad" hidden></div>
     <footer class="composer-wrap">
+      <form id="agent-question" class="agent-question" aria-label="Question from the agent" hidden>
+        <strong id="agent-question-title"></strong>
+        <p id="agent-question-context" hidden></p>
+        <div id="agent-question-choices"></div>
+        <textarea id="agent-question-answer" rows="3" placeholder="Type your answer" aria-label="Type your answer" maxlength="2000" hidden></textarea>
+        <div class="agent-question-footer">
+          <button id="agent-question-cancel" type="button">Skip</button>
+          <button id="agent-question-submit" type="submit">Send answer</button>
+        </div>
+      </form>
       <div class="composer">
         <div id="composer-queue" class="composer-queue" hidden><span id="composer-queue-label" role="status"></span><button id="composer-queue-cancel" type="button">Remove</button></div>
         <div id="composer-attachments" class="composer-attachments" hidden></div>

@@ -248,7 +248,7 @@
 .changes-summary-header { min-height: 40px; justify-content: space-between; padding: 3px 8px; }
 .changes-summary-toggle { justify-content: flex-start; min-width: 0; font-size: 13px; font-weight: 650; }
 .changes-summary-review { flex: none; min-height: 28px; border-color: var(--line); background: var(--sidebar); font-size: 12px; }
-.changes-summary-files { padding: 4px 7px; border-top: 1px solid var(--line); }
+.changes-summary-files { padding: 4px 7px; border-top: 1px solid var(--line); max-height: min(50vh, 420px); overflow-y: auto; }
 .changes-summary-files .changes-file { min-height: 27px; }
 .changes-summary-files .changes-diff-path { margin-inline-start: 7px; }
 .changes-summary-more { color: var(--muted); font-size: 12px; padding: 3px 6px; }

@@ -13,6 +13,7 @@ async function openLiveChannel(agentDir, onEvent) {
   const extension = path.join(directory, 'index.ts');
   const staging = path.join(directory, 'index.tmp');
   const connections = new Set();
+  let authenticatedSocket;
   let ownsDirectory = false;
   let madeExtensions = false;
   let closed = false;
@@ -23,7 +24,13 @@ async function openLiveChannel(agentDir, onEvent) {
       return;
     }
     connections.add(socket);
-    socket.on('close', () => connections.delete(socket));
+    let openQuestion;
+    socket.on('close', () => {
+      connections.delete(socket);
+      if (authenticatedSocket === socket) authenticatedSocket = undefined;
+      if (!closed && openQuestion) onEvent({ type: 'confirmation', sessionId: openQuestion.sessionId,
+        open: false, questionId: openQuestion.question.id });
+    });
     socket.on('error', () => socket.destroy());
     socket.setEncoding('utf8');
     socket.setTimeout(2500, () => socket.destroy());
@@ -42,8 +49,11 @@ async function openLiveChannel(agentDir, onEvent) {
         if (!authenticated) {
           if (event?.type !== 'hello' || event.capability !== capability) return socket.destroy();
           authenticated = true;
+          authenticatedSocket = socket;
           socket.setTimeout(0);
         } else if (event && typeof event.sessionId === 'string') {
+          if (event.type === 'confirmation' && event.question) openQuestion = event;
+          else if (event.type === 'confirmation' && event.questionId === openQuestion?.question.id) openQuestion = undefined;
           onEvent(event);
         }
       }
@@ -85,7 +95,12 @@ async function openLiveChannel(agentDir, onEvent) {
       });
     });
     server.unref();
-    return { env: { FREEPI_DESKTOP_RUN: run, FREEPI_DESKTOP_PIPE: pipe }, close };
+    return { env: { FREEPI_DESKTOP_RUN: run, FREEPI_DESKTOP_PIPE: pipe }, close,
+      answer(id, value) {
+        if (!authenticatedSocket || authenticatedSocket.destroyed) return false;
+        authenticatedSocket.write(JSON.stringify({ type: 'answer', id, value }) + '\n');
+        return true;
+      } };
   } catch (error) {
     close();
     throw error;

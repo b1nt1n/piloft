@@ -1,6 +1,7 @@
 const { createHash, randomUUID } = require('node:crypto');
 const { mkdir, open, readdir, rename, unlink, writeFile } = require('node:fs/promises');
 const path = require('node:path');
+const { isDependencyFile } = require('./changes.cjs');
 
 const idPattern = /^[a-z0-9][a-z0-9_-]{0,127}$/i;
 const statuses = new Set(['added', 'deleted', 'modified']);
@@ -104,8 +105,10 @@ function createDiffHistory({ directory }) {
       const batch = await Promise.all(files.slice(offset, offset + 8).map(async ({ name }) => {
         try {
           const summary = await readSummary(path.join(folder, name));
-          if (summary?.messageId === name.slice(0, -6) && typeof summary.createdAt === 'string'
-            && Array.isArray(summary.files)) return summary;
+          if (summary?.messageId === name.slice(0, -6) && typeof summary.createdAt === 'string' && Array.isArray(summary.files)) {
+            summary.files = summary.files.filter(file => !isDependencyFile(file.path));
+            if (summary.files.length) return summary;
+          }
         } catch {
           // Skip missing or incomplete records without blocking the rest of the chat.
         }
@@ -126,7 +129,9 @@ function createDiffHistory({ directory }) {
       const end = text.indexOf('\n');
       if (end < 0 || JSON.parse(text.slice(0, end)).messageId !== scope.messageId) return null;
       const result = JSON.parse(text.slice(end + 1));
-      return result?.status === 'ready' && Array.isArray(result.files) ? result : null;
+      if (result?.status !== 'ready' || !Array.isArray(result.files)) return null;
+      result.files = result.files.filter(file => !isDependencyFile(file.path));
+      return result;
     } catch (error) {
       if (error.code === 'ENOENT' || error instanceof SyntaxError) return null;
       throw error;
