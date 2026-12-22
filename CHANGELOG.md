@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0-alpha.8
+
+- Use the chat's scroll area for expanded tool groups and command output, so long blocks can be read from beginning to end.
+
 ## 0.1.0-alpha.7
 
 - Restore selectable `ask_user` options when models emit known misspelled argument names. Validate corrected arguments against the CLI schema.
