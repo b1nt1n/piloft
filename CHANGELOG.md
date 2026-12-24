@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0-alpha.9
+
+- Keep MCP tool calls in launch order and show each status independently. Completed calls are white, errors are red, and running calls are yellow.
+
 ## 0.1.0-alpha.8
 
 - Use the chat's scroll area for expanded tool groups and command output, so long blocks can be read from beginning to end.

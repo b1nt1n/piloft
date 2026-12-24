@@ -54,7 +54,7 @@
   }
 
   function createFeed(sessionId, folder, messages = []) {
-    return { sessionId, folder, messages, liveReplies: new Map(), liveTools: new Map(), nextOrder: 0 };
+    return { sessionId, folder, messages, liveReplies: new Map(), liveTools: new Map(), toolOrder: new Map(), nextOrder: 0 };
   }
 
   function assistantEntries(message, reply, toolFor) {
@@ -64,7 +64,7 @@
     for (const block of asBlocks(message.content)) {
       if (block.type === 'toolCall') {
         const tool = toolFor(block);
-        if (tool) entries.push(tool);
+        if (tool) entries.push({ ...tool, blockOrder: entries.length });
       } else if (block.type === 'text' && block.text.trim()) {
         entries.push({ key: `${reply}:${textIndex++}`, type: 'assistant', messageId: message.id, text: block.text, streaming: message.complete === false });
       } else if (block.type === 'thinking' && !block.redacted && typeof block.thinking === 'string') {
@@ -73,7 +73,12 @@
         if (streaming || block.thinking.trim()) entries.push({ key, type: 'thinking', text: block.thinking, streaming });
       }
     }
-    return entries;
+    entries.forEach((entry, index) => { entry.blockOrder ??= index; });
+    return entries.sort((left, right) => {
+      if (left.type === 'tool' && right.type === 'tool'
+        && left.order !== undefined && right.order !== undefined) return left.order - right.order;
+      return left.blockOrder - right.blockOrder;
+    }).map(({ blockOrder, ...entry }) => entry);
   }
 
   function entriesFor({ messages: transcript, folder, liveReplies, liveTools, startedAt }) {
@@ -97,6 +102,7 @@
         output.push(...assistantEntries(message, reply, block => ({
           key: toolKey(block.id, message.id), type: 'tool', call: block,
           result: results.get(block.id), live: results.has(block.id) ? undefined : liveTools.get(block.id),
+          order: liveTools.get(block.id)?.order ?? stateOrder(message, block.id),
         })));
         if (message.stopReason === 'aborted' || message.errorMessage) {
           output.push({ key: `${message.id}:status`, type: 'status',
@@ -119,7 +125,7 @@
         const live = liveTools.get(block.id);
         if (!live || calls.has(block.id) || results.has(block.id)) return;
         calls.add(block.id);
-        return { key: toolKey(block.id), type: 'tool', live };
+        return { key: toolKey(block.id), type: 'tool', live, order: live.order };
       });
       for (const entry of entries) tail.push({ ...entry, order: message.order });
     }
@@ -131,6 +137,11 @@
       }
     }
     return groupTurnErrors(output.concat(tail.sort((left, right) => left.order - right.order)), Boolean(startedAt));
+  }
+
+  function stateOrder(message, id) {
+    const order = activeFeed.toolOrder.get(id);
+    return order === undefined ? undefined : order;
   }
 
   function groupTurnErrors(entries, running) {
@@ -615,7 +626,7 @@
       return;
     }
     if (event.sessionId !== activeFeed.sessionId) return;
-    const { liveReplies, liveTools } = activeFeed;
+    const { liveReplies, liveTools, toolOrder } = activeFeed;
     if (event.type === 'started') {
       activeFeed.startedAt = Date.now();
       clearInterval(runClock);
@@ -625,7 +636,9 @@
       liveReplies.set(key, { ...event, order: liveReplies.get(key)?.order ?? activeFeed.nextOrder++ });
     } else if (event.type === 'tool') {
       const previous = liveTools.get(event.toolCallId);
-      liveTools.set(event.toolCallId, { ...previous, ...event, order: previous?.order ?? activeFeed.nextOrder++ });
+      const order = previous?.order ?? activeFeed.nextOrder++;
+      toolOrder.set(event.toolCallId, order);
+      liveTools.set(event.toolCallId, { ...previous, ...event, order });
     } else if (event.type === 'settled') {
       activeFeed.startedAt = undefined;
       clearInterval(runClock);

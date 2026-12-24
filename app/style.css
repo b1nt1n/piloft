@@ -719,7 +719,7 @@ body:not(.sidebar-closed) .sidebar[data-motion] { animation: sidebar-in 220ms va
 .chat-tool-group-summary { color: var(--muted); }
 .chat-tool-group-body { display: grid; gap: 5px; padding: 0 8px 8px; }
 .chat-tool-group-body > .chat-tool { background: var(--canvas); }
-.chat-tool-group[data-status="error"] > summary { color: var(--negative); }
+.chat-tool-group[data-status="error"] > summary { color: var(--text); }
 .chat-tool-name { flex: none; font-weight: 600; }
 .chat-tool-argument {
   min-width: 0;
@@ -729,9 +729,9 @@ body:not(.sidebar-closed) .sidebar[data-motion] { animation: sidebar-in 220ms va
   font: 12px/1.45 var(--mono);
   color: var(--muted);
 }
-.chat-tool-status { flex: none; margin-inline-start: auto; font-size: 13px; color: var(--muted); }
-.chat-tool[data-status="error"] .chat-tool-status { color: var(--negative); }
-.chat-tool[data-status="running"] .chat-tool-status { color: var(--accent); }
+.chat-tool-status { flex: none; margin-inline-start: auto; font-size: 13px; color: var(--text); }
+.chat-tool:not(.chat-tool-group)[data-status="error"] > summary .chat-tool-status { color: var(--negative); }
+.chat-tool:not(.chat-tool-group)[data-status="running"] > summary .chat-tool-status { color: var(--warning); }
 .chat-attempts { display: grid; justify-items: start; gap: 5px; }
 .chat-attempts > details { width: 100%; }
 .chat-attempts .chat-tool-summary strong { min-width: 0; font-size: .93em; font-weight: 650; }
