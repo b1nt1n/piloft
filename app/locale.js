@@ -619,7 +619,7 @@
     "Tasks · {0}": "Задачи · {0}",
     "Terminal": "Терминал",
     "Terminal text size": "Размер текста в терминале",
-    "Tested · 0.6.34": "Проверенная · 0.6.34",
+    "Tested · 0.6.50": "Проверенная · 0.6.50",
     "Text": "Текст",
     "Text diff unavailable.": "Текстовый diff недоступен.",
     "Text or accent color was adjusted for contrast.": "Цвет текста или акцента скорректирован для читаемости.",

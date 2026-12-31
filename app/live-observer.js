@@ -51,6 +51,7 @@ export default function observe(pi) {
   let pendingQuestion;
   let questionSequence = 0;
   let restoreAsk;
+  const toolStartTimes = new Map();
   let preferences = {};
   try { preferences = JSON.parse(process.env.FREEPI_DESKTOP_PROFILE || '{}'); } catch {}
 
@@ -347,7 +348,9 @@ export default function observe(pi) {
   pi.on('tool_execution_start', ({ toolCallId, toolName, args }) => {
     if (!activeSession) return;
     flush();
-    const event = { type: 'tool', sessionId: activeSession, toolCallId, toolName, state: 'running' };
+    const startedAt = Date.now();
+    toolStartTimes.set(toolCallId, startedAt);
+    const event = { type: 'tool', sessionId: activeSession, toolCallId, toolName, state: 'running', startedAt };
     try {
       if (Buffer.byteLength(JSON.stringify(args) ?? '') <= 32 * 1024) event.args = args;
     } catch {}
@@ -358,7 +361,9 @@ export default function observe(pi) {
     if (toolName === 'ask_user') restoreAsk?.();
     if (activeSession) send({
       type: 'tool', sessionId: activeSession, toolCallId, toolName, state: isError ? 'error' : 'done',
+      durationMs: toolStartTimes.has(toolCallId) ? Math.max(0, Date.now() - toolStartTimes.get(toolCallId)) : undefined,
     });
+    toolStartTimes.delete(toolCallId);
   });
 
   pi.on('agent_settled', ({ aborted }, ctx) => {

@@ -215,6 +215,11 @@
     return entry.result?.isError || entry.live?.state === 'error';
   }
 
+  function formatDuration(milliseconds) {
+    const seconds = Math.max(0, Math.floor(milliseconds / 1000));
+    return seconds >= 60 ? t("{0} min {1} sec", Math.floor(seconds / 60), seconds % 60) : t("{0} sec", seconds);
+  }
+
   function updateTool(details, { call, result, live }) {
     const name = call?.name || result?.toolName || live?.toolName || t("Tool");
     const args = live?.args ?? call?.arguments;
@@ -230,9 +235,11 @@
       argument.title = subject;
       summary.append(argument);
     }
-    summary.append(element('span', 'chat-tool-status', {
-      done: t("Done"), error: t("Error"), running: t("Running"), waiting: t("Waiting for a result"),
-    }[status]));
+    const duration = result?.durationMs ?? live?.durationMs;
+    const runningFor = status === 'running' && Number.isFinite(live?.startedAt) ? Date.now() - live.startedAt : undefined;
+    const statusLabel = status === 'running' ? `${t("Running")} · ${formatDuration(runningFor ?? 0)}`
+      : `${({ done: t("Done"), error: t("Error"), waiting: t("Waiting for a result") }[status])} · ${formatDuration(duration ?? 0)}`;
+    summary.append(element('span', 'chat-tool-status', statusLabel));
 
     const body = details.querySelector('.chat-tool-body');
     body.replaceChildren();
@@ -630,7 +637,7 @@
     if (event.type === 'started') {
       activeFeed.startedAt = Date.now();
       clearInterval(runClock);
-      runClock = setInterval(updateRunStatus, 1000);
+      runClock = setInterval(() => { updateRunStatus(); renderFeed(); }, 1000);
     } else if (event.type === 'assistant') {
       const key = replyKey(event);
       liveReplies.set(key, { ...event, order: liveReplies.get(key)?.order ?? activeFeed.nextOrder++ });

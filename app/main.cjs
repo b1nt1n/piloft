@@ -21,7 +21,7 @@ const { createProjectCommands } = require('./desktop-tools.cjs');
 const { createJobs } = require('./desktop-jobs.cjs');
 
 const productName = 'PiLoft';
-const testedCli = '0.6.34';
+const testedCli = '0.6.50';
 // Keep the existing Desktop profile available after the product rename.
 if (!app.commandLine.hasSwitch('user-data-dir')) {
   app.setPath('userData', path.join(app.getPath('appData'), 'free-pi-desktop'));
@@ -577,7 +577,7 @@ async function startCli({ folder, cols, rows, sessionId }) {
   const executable = bundledNode ? path.join(bundledNode, 'node.exe') : process.env.ComSpec || 'cmd.exe';
   const args = bundledNode ? [path.join(bundledNode, 'node_modules', 'npm', 'bin', 'npx-cli.js'), '--yes',
     cliPackage, ...sessionArgs] : ['/d', '/v:off', '/c', ['npx.cmd', '--yes', cliPackage, ...sessionArgs].join(' ')];
-  const env = { ...process.env, PI_PROGRAM_STATUS: '1', ...observer?.env,
+  const env = { ...process.env, PI_PROGRAM_STATUS: '1', FREEPI_NO_AUTO_UPDATE: '1', ...observer?.env,
     FREEPI_DESKTOP_WORKSPACE: workspaceFile(),
     FREEPI_DESKTOP_PROFILE: JSON.stringify({ model: profile.model || preferences.model, thinking: profile.thinking || preferences.thinking,
       newSession: sessionId === undefined }) };

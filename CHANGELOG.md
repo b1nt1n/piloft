@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.0-alpha.11
+
+- Update the tested FreePi CLI to 0.6.50.
+- Show elapsed time while each tool runs and its total duration after completion.
+
+## 0.1.0-alpha.10
+
+- Restore chat startup, model selection, and reasoning controls with FreePi CLI 0.6.45.
+- Use the CLI version selected in PiLoft for the entire session.
+
 ## 0.1.0-alpha.9
 
 - Keep MCP tool calls in launch order and show each status independently. Completed calls are white, errors are red, and running calls are yellow.
